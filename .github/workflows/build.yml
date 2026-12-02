@@ -9,65 +9,29 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
     steps:
-      - name: Download Android project and reviewed patch
+      - name: Download exact project source
         shell: bash
         run: |
           set -euo pipefail
           BASE="https://raw.githubusercontent.com/Greeeatt/forgame/${GITHUB_REF_NAME}"
           curl --fail --location --retry 3 "${BASE}/forgame-project.tar.xz" -o forgame-project.tar.xz
-          curl --fail --location --retry 3 "${BASE}/.github/patches/final-stability.patch.gz" -o final-stability.patch.gz
           tar -xJf forgame-project.tar.xz
-          gzip -dc final-stability.patch.gz | patch --batch -p0
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android 36 SDK
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-
-      - name: Run source sanity checks
-        run: python3 forgame/tools/verify_project.py
-
-      - name: Set up Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
-
-      - name: Run Android Lint and build debug APK
-        run: gradle -p forgame :app:lintDebug :app:assembleDebug --stacktrace --no-daemon
-
-      - name: Verify APK signature and metadata
+      - name: Print exact source baseline for patch alignment
         shell: bash
         run: |
           set -euo pipefail
-          APK="forgame/app/build/outputs/apk/debug/app-debug.apk"
-          test -s "${APK}"
-          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose "${APK}"
-          "${ANDROID_HOME}/build-tools/36.0.0/aapt" dump badging "${APK}" | grep -F "versionName='1.2.0-debug'"
-          cp "${APK}" ForGame-Crosshair-1.2.0.apk
-          sha256sum ForGame-Crosshair-1.2.0.apk > SHA256SUMS.txt
-          tar -cJf ForGame-Crosshair-1.2.0-source.tar.xz \
-            -C forgame \
-            --exclude='./.gradle' --exclude='./build' --exclude='*/build' \
-            --exclude='*/__pycache__' .
-
-      - name: Upload final APK and complete source
-        uses: actions/upload-artifact@v4
-        with:
-          name: ForGame-Crosshair-1.2.0-FINAL
-          path: |
-            ForGame-Crosshair-1.2.0.apk
-            ForGame-Crosshair-1.2.0-source.tar.xz
-            SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
+          echo "=== app/build.gradle.kts ==="
+          cat forgame/app/build.gradle.kts
+          echo "=== AndroidManifest.xml ==="
+          cat forgame/app/src/main/AndroidManifest.xml
+          echo "=== MainActivity.kt ==="
+          cat forgame/app/src/main/java/com/greeeatt/forgame/MainActivity.kt
+          echo "=== OverlayService.kt ==="
+          cat forgame/app/src/main/java/com/greeeatt/forgame/OverlayService.kt
+          echo "=== verify_project.py ==="
+          cat forgame/tools/verify_project.py
+          exit 1
