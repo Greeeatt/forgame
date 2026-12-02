@@ -93,13 +93,14 @@ diff -ruN /mnt/data/forgame-final-work/base/forgame/README.md /mnt/data/forgame-
 +- Добавлен лёгкий watchdog с интервалом 8 секунд: проверяет прикрепление прозрачного окна и восстанавливает его, если callback WindowManager был пропущен.
 +- Служба не использует постоянный wakelock, циклические alarm-ы, root или Accessibility обходы; лишние фоновые механизмы не добавлялись.
  
- **Это повышение устойчивости, а не обход управления Android.** Foreground service не даёт абсолютной гарантии непрерывной работы. Android или HiOS могут принудительно остановить приложение; пользовательская команда Stop в Android Task Manager/Force stop, перезагрузка телефона, отзыв разрешения и запрет overlay самой игрой нельзя безопасно отменить из приложения. После перезагрузки тельно а снова вручную. Если игра использует защищённый экран или системно скрывает overlay, прицел не может заставить её показать окно.
+ **Это повышение устойчивости, а не обход управления Android.** Foreground service не даёт абсолютной гарантии непрерывной работы. Android или HiOS могут принудительно остановить приложение; пользовательская команда Stop в Android Task Manager/Force stop, перезагрузка телефона, отзыв разрешения и запрет overlay самой игрой нельзя безопасно отменить из приложения. После перезагрузки телефона включи прицел снова вручную. Если игра использует защищённый экран или системно скрывает overlay, прицел не может заставить её показать окно.
  
 @@ -42,7 +44,7 @@
  
- APK будет создан в `app/build/outputs/apk/debug/app-debug.apjG��i���d .gradle` прозряение устойчивости, не покаденести оостоянние debug Яожением
---GitHub Actions workflow `.github/workflows/android.yml` проверяет проекта, собирает debug APK и публикует artifact `forgame-debug-apk`.
-+GitHub Actions workflow `.github/workflows/android.yml` проверяет проект, запускает Android Lint, собирает и проверяет подписанныы debug APK `ForGame-Crosshair-1.2.0.apk`, а также публикует архив исправленного исходного проекта.
+ APK будет создан в `app/build/outputs/apk/debug/app-debug.apk`. Debug APK автоматически подписывается debug-ключом.
+ 
+-GitHub Actions workflow `.github/workflows/android.yml` проверяет структуру проекта, собирает debug APK и публикует artifact `forgame-debug-apk`.
++GitHub Actions workflow `.github/workflows/android.yml` проверяет проект, запускает Android Lint, собирает и проверяет подписанный debug APK `ForGame-Crosshair-1.2.0.apk`, а также публикует архив исправленного исходного проекта.
  
  ## Установка и использование
  
@@ -107,10 +108,279 @@ diff -ruN /mnt/data/forgame-final-work/base/forgame/README.md /mnt/data/forgame-
  
  - `SYSTEM_ALERT_WINDOW` — пользовательское разрешение на показ поверх приложений.
  - `FOREGROUND_SERVICE` и `FOREGROUND_SERVICE_SPECIAL_USE` — пользовательская видимая служба с постоянным уведомлением.
-+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — позволяет показать системный запрос нани сибяков нани вынизмении.
++- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — позволяет показать системный запрос на исключение ForGame из Doze; решение остаётся за пользователем.
  
- Остроцичерного становки not an ***mermanent*** state: it remains a user-controlled service, and HIoS can stop background work even with the exemption. @private runking if app predicth tools 
-
-+         postDelayed(watchdogRunnable, 8_000L
+ Нет интернет-разрешения, root, Accessibility Service, разрешений на файлы, микрофон, камеру, геолокацию или доступ к приложениям/памяти игры.
+diff -ruN /mnt/data/forgame-final-work/base/forgame=/app/build.gradle.kts
+--- forgame/app/build.gradle.kts	2026-12-02 22:29:10.000000000 +0000
++++ forgame/app/build.gradle.kts	2026-12-02 23:28:44.564537480 +0000
+@@ -11,8 +11,8 @@
+         applicationId = "com.greeeatt.forgame"
+         minSdk = 26
+         targetSdk = 36
+-        versionCode = 2
+-        versionName = "1.1.0"
++        versionCode = 3
++        versionName = "1.2.0"
+         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+     }
+ 
+diff -ruN /mnt/data/forgame-final-work/base/forgame/app/src/main/AndroidManifest.xml /mnt/data/forgame-final-work/working/app/src/main/AndroidManifest.xml
+--- forgame/app/src/main/AndroidManifest.xml	2026-12-02 03:22:09.000000000 +0000
++++ forgame/app/src/main/AndroidManifest.xml	2026-12-02 23:28:44.564267363 +0000
+@@ -5,6 +5,7 @@
+     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
++    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+ 
+     <application
+         android:allowBackup="false"
+diff -ruN /mnt/data/forgame-final-work/base/forgame/app/src/main/java/com/greeeatt/forgame/MainActivity.kt /mnt/data/forgame-final-work/working/app/src/main/java/com/greeeatt/forgame/MainActivity.kt
+--- forgame/app/src/main/java/com/greeeatt/forgame/MainActivity.kt	2026-12-02 22:29:10.000000000 +0000
++++ forgame/app/src/main/java/com/greeeatt/forgame/MainActivity.kt	2026-12-02 23:28:44.564097418 +0000
+@@ -9,6 +9,7 @@
+ import android.net.Uri
+ import android.os.Build
+ import android.os.Bundle
++import android.os.PowerManager
+ import android.provider.Settings
+ import android.view.Gravity
+ import android.view.View
+@@ -35,6 +36,7 @@
+     private lateinit var permissionStatus: TextView
+     private lateinit var overlayStatus: TextView
+     private lateinit var profileStatus: TextView
++    private lateinit var batteryStatus: TextView
+     private lateinit var shapeSpinner: Spinner
+     private lateinit var outlineCheck: CheckBox
+     private lateinit var glowCheck: CheckBox
+@@ -81,6,+83,7 @@
+             }
+         }
+         refreshPermissionState()
++        refreshBatteryState()
+         refreshOverlayState()
+     }
+ 
+@@ -277,26 +280,29 @@
+ 
+         val stabilityCard = card()
+         stabilityCard.addView(sectionTitle("СТАБИЛЬНАТАОЙКИ ПРИЛОЖЕНИЯ"))
++        batteryStatus = text("Проверка ограничений батареи…", 12, C_TEXT)
++        stabilityCard.addView(batteryStatus, margins(top = 8, bottom = 8))
+         stabilityCard.addView(
+             text(
+-                "Прицел работает как foreground-служба и пытается восстановить окно, если Android его пересоздаёт. На Tecno также отключи ограничения батареи для ForGame и разреши автозапуск, если такой пункт есть в HiOS.",
++                "Разрешение снимает стандартное ограничение Doze для ForGame, но может увеличить расход батареи. Прицел остаётся обычной foreground-службой и не использует постоянный wakelock.",
+                 12, C_MUTED
+-            ), margins(top = 8, bottom = 10)
++            ), margins(bottom = 10)
+         )
+-        stabilityCard.addView(actionButton("ОТКРЫТЬ НАСТРОЙКИ ПРИЛОЖЕНИЯ", false).apply {
+-            setOnClickListener {
+-                try {
+-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+-                        data = Uri.parse("package:$packageName")
+-                    })
+-                } catch (_: Exception) {
+-                    Toast.makeText(this@MainActivity, "Открой настройки Android → Приложения → ForGame", Toast.LENGTH_LONG).show()
+-                }
+-            }
++        stabilityCard.addView(actionButton("РАЗРЕШИТЬ РАБОТУ БЕЗ ОПТИМИЗАЦИИ БАТАРЕИ", false).apply {
++            setOnClickListener { requestBatteryOptimizationExemption() }
+         }, LinearLayout.LayoutParams(-1, dp(44)))
++        stabilityCard.addView(actionButton("ОТКРЫТЬ НАСТРОЙКИ ПРИЛОЖЕНИЯ", false).apply {
++            setOnClickListener { openAppSettings() }
++        }, margins(top = 8))
++        stabilityCard.addView(
++            text(
++                "Для TECNO / HiOS дополнительно: Настройки → Управление приложениями → ForGame → Батарея → Без ограничений. В Phone Master → Автозапуск разреши ForGame. Не добавляй его в очистку памяти; при наличии закрепи приложение в списке недавних.",
++                12, C_MUTED
++            ), margins(top = 10)
++        )
+         root.addView(stabilityCard, margins(bottom = 12))
+ 
+-        root.addView(text("ForGame Crosshair • локальная версия 1.1.0", 10, C_MUTED), margins(bottom = 8))
++        root.addView(text("ForGame Crosshair • 1.2.0", 10, C_MUTED), margins(bottom = 8))
+     }
+ 
+     private fun addSlider(
+@@ -438,6 +444,49 @@
+         if (::outlineSample.isInitialized) outlineSample.background = rounded(config.outlineColor, 8)
+     }
+ 
++    private fun refreshBatteryState() {
++        if (!::batteryStatus.isInitialized) return
++        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
++        val exempt = Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
++            powerManager.isIgnoringBatteryOptimizations(packageName)
++        batteryStatus.text = if (exempt) {
++            "Батарея: ограничения Android отключены для ForGame."
++        } else {
++            "Батарея: действует стандартная оптимизация. Разреши работу без ограничений ниже."
++        }
++        batteryStatus.setTextColor(if (exempt) C_GREEN else C_WARNING)
++    }
++
++    private fun requestBatteryOptimizationExemption() {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
++        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
++        if (powerManager.isIgnoringBatteryOptimizations(packageName)) {
++            Toast.makeText(this, "Для ForGame уже отключена оптимизация батареи", Toast.LENGTH_SHORT).show()
++            return
++        }
++        try {
++            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
++                data = Uri.parse("package:$packageName")
++            })
++        } catch (_: Exception) {
++            try {
++                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
++            } catch (_: Exception) {
++                openAppSettings()
++            }
 +        }
 +    }
++
+     private fun openAppSettings() {
++        try {
++            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
++                data = Uri.parse("package:$packageName")
++            })
++        } catch (_: Exception) {
++            Toast.makeText(this, "Открой настройки Android → Приложения → ForGame", Toast.LENGTH_LONG).show()
++        }
++    }
++
+     private fun refreshPermissionState() {
+         if (!::permissionStatus.isInitialized) return
+         val allowed = Settings.canDrawOverlays(this)
+diff -ruN /mnt/data/forgame-final-work/base/forgame/app/src/main/java/com/greeeatt/forgame/OverlayService.kt /mnt/data/forgame-final-work/working/app/src/main/java/com/greeeatt/forgame/OverlayService.kt
+--- forgame/app/src/main/java/com/greeeatt/forgame/OverlayService.kt	2026-12-02 22:30:04.000000000 +0000
++++ forgame/app/src/main/java/com/greeeatt/forgame/OverlayService.kt	2026-12-02 23:28:44.563555863 +0000
+@@ -40,6 +40,33 @@
+         }
+     }
+ 
++    /** Low-frequency safety check in case the WindowManager detach callback is missed. */
++    private val watchdogRunnable = object : Runnable {
++        override fun run() {
++            if (!ProfileStore.isOverlayEnabled(this@OverlayService)) return
++            if (!Settings.canDrawOverlays(this@OverlayService)) {
++                ProfileStore.setOverlayEnabled(this@OverlayService, false)
++                stopOverlay()
++                return
++            }
++
++            val view = overlayView
++            if (view?.isAttachedToWindow == true) {
++                if (view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
++                isRunning = true
++            } else {
++                isRunning = false
++                try {
++                    ensureOverlayWindow(ProfileStore.loadConfig(this@OverlayService))
++                    if (!isRunning) scheduleRetry()
++                } catch (_: Exception) {
++                    scheduleRetry()
++                }
++            }
++            mainHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
++        }
++    }
++
+     override fun onCreate() {
+         super.onCreate()
+         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+@@ -88,6 +115,7 @@
+         return try {
+             if (!foregroundStarted) enterForeground()
+             ensureOverlayWindow(ProfileStore.loadConfig(this))
++            startWatchdog()
+             if (isRunning) {
+                 retryAttempt = 0
+                 mainHandler.removeCallbacks(retryRunnable)
+@@ -227,6 +255,11 @@
+         return (systemLimit - 0.01f).coerceIn(0f, 0.79f)
+     }
+ 
++    private fun startWatchdog() {
++        mainHandler.removeCallbacks(watchdogRunnable)
++        mainHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
++    }
++
+     /** Retry only while the user still wants the overlay; backoff avoids a tight loop. */
+     private fun scheduleRetry() {
+         if (!ProfileStore.isOverlayEnabled(this)) return
+@@ -252,6 +285,7 @@
+         try {
+             if (!foregroundStarted) enterForeground()
+             ensureOverlayWindow(ProfileStore.loadConfig(this))
++            startWatchdog()
+             if (isRunning) {
+                 retryAttempt = 0
+                 mainHandler.removeCallbacks(retryRunnable)
+@@ -335,6 +369,7 @@
+ 
+     private fun stopOverlay() {
+         mainHandler.removeCallbacks(retryRunnable)
++        mainHandler.removeCallbacks(watchdogRunnable)
+         retryAttempt = 0
+         removeOverlayWindow()
+         isRunning = false
+@@ -359,12 +394,14 @@
+         super.onTaskRemoved(rootIntent)
+         // stopWithTask=false keeps the service alive when its launcher task is swiped away.
+         if (ProfileStore.isOverlayEnabled(this)) {
++            startWatchdog()
+             mainHandler.postDelayed({ attemptRestore() }, 500L)
+         }
+     }
+ 
+     override fun onDestroy() {
+         mainHandler.removeCallbacks(retryRunnable)
++        mainHandler.removeCallbacks(watchdogRunnable)
+         removeOverlayWindow()
+         foregroundStarted = false
+         isRunning = false
+@@ -382,6,+419,7 @@
+         const val EXTRA_CONFIG = "extra_config_json"
+         private const val CHANNEL_ID = "crosshair_overlay"
+         private const val NOTIFICATION_ID = 2401
++        private const val WATCHDOG_INTERVAL_MS = 8_000L
+ 
+         @Volatile
+         var isRunning: Boolean = false
+diff -ruN /mnt/data/forgame-final-work/base/forgame/tools/verify_project.py /mnt/data/forgame-final-work/working/tools/verify_project.py
+--- forgame/tools/verify_project.py	2026-12-02 22:29:10.000000000 +0000
++++ forgame/tools/verify_project.py	2026-12-02 23:28:44.564822759 +0000
+@@ -25,7 +25,7 @@
+ 
+ manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+ permissions = {node.attrib.get("{http://schemas.android.com/apk/res/android}name") for node in manifest.findall("uses-permission")}
+-for permission in ("android.permission.SYSTEM_ALERT_WINDOW", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"):
++for permission in ("android.permission.SYSTEM_ALERT_WINDOW", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"):
+     assert permission in permissions, f"Required permission missing: {permission}"
+ forbidden = {"android.permission.INTERNET", "android.permission.BIND_ACCESSIBILITY_SERVICE", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.READ_MEDIA_IMAGES"}
+ assert not (permissions & forbidden), f"Unneeded/forbidden permissions present: {permissions & forbidden}"
+@@ -43,6 +43,7 @@
+ assert "FLAG_NOT_TOUCHABLE" in overlay and "FLAG_NOT_FOCUSABLE" in overlay
+ assert "TYPE_APPLICATION_OVERLAY" in overlay
+ assert "START_STICKY" in overlay and "scheduleRetry" in overlay
++assert "watchdogRunnable" in overlay and "WATCHDOG_INTERVAL_MS" in overlay
+ assert "onTaskRemoved" in overlay and "onConfigurationChanged" in overlay
+ assert "ProfileStore.isOverlayEnabled(this)" in overlay
+ profiles = (ROOT / "app/src/main/java/com/greeeatt/forgame/ProfileStore.kt").read_text(encoding="utf-8")
+@@ -50,6 +51,10 @@
+ activity = (ROOT / "app/src/main/java/com/greeeatt/forgame/MainActivity.kt").read_text(encoding="utf-8")
+ assert "OverlayService.restore(this)" in activity
+ assert "ОТКРЫТЬ НАСТРОЙКИ ПРИЛОЖЕНИЯ" in activity
++assert "ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" in activity
++assert "isIgnoringBatteryOptimizations" in activity
+ assert "canvas.rotate" in renderer
+-print("Source sanity checkc passed (XML, permissions, foreground service, persisted enable state, sticky recovery, retries, overlay flags and renderer).")
++app_gradle = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
++assert 'versionName = "1.2.0"' in app_gradle and "versionCode = 3" in app_gradle
++print("Source sanity checks passed (XML, permissions, foreground service, persisted enable state, sticky recovery, watchdog, battery exemption, retries, overlay flags, version and renderer).")
+ print("This check is not an Android compilation or a device-level touch/overlay test.")
