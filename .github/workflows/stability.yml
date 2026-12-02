@@ -1,0 +1,70 @@
+name: ForGame 1.1.0 Stability APK
+
+on:
+  push:
+    branches:
+      - stability-apk-110
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download base Android Studio project
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/Greeeatt/forgame/main/forgame-project.tar.xz \
+            --output forgame-project.tar.xz
+          tar -xJf forgame-project.tar.xz
+
+      - name: Download and apply stability patch
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/Greeeatt/forgame/stability-apk-110/stability-patch.tar.xz.b64 \
+            --output patch.b64
+          base64 --decode patch.b64 > patch.tar.xz
+          echo "d5f5dc209b9676330328ebc533e1cf18ada049a751eb9588036ba0ecd25f6c3d  patch.tar.xz" | sha256sum --check
+          tar -tJf patch.tar.xz
+          tar -xJf patch.tar.xz -C forgame
+          chmod +x forgame/gradlew
+          grep -q 'versionName = "1.1.0"' forgame/app/build.gradle.kts
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 36 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Run source sanity checks
+        run: python3 forgame/tools/verify_project.py
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Assemble updated APK
+        run: gradle -p forgame :app:assembleDebug --stacktrace
+
+      - name: Verify APK metadata
+        run: |
+          APK="forgame/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -E "package: name='com.greeeatt.forgame.debug'|versionName='1.1.0'"
+
+      - name: Upload updated APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: forgame-stability-1.1.0-apk
+          path: forgame/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
