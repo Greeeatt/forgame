@@ -2,7 +2,7 @@ name: ForGame Crosshair 1.2.0 FINAL
 
 on:
   push:
-    branches: [main]
+    branches: [main, final-forgame-1.2.0]
   workflow_dispatch:
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
         run: tar -xJf forgame-project.tar.xz
 
       - name: Apply reviewed stability and battery patch
-        run: patch --batch -p0 < .github/patches/final-stability.patch
+        run: gzip -dc .github/patches/final-stability.patch.gz | patch --batch -p0
 
       - name: Run source sanity checks
         run: python3 forgame/tools/verify_project.py
