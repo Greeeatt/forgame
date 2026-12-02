@@ -12,12 +12,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          # Resolve the branch rather than the event SHA; the repository connector
-          # reports a nonstandard SHA representation for newly written commits.
-          ref: main
+      - name: Download project source
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/Greeeatt/forgame/main/forgame-project.tar.xz \
+            --output forgame-project.tar.xz
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
