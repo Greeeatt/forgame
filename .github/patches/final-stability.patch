@@ -1,0 +1,116 @@
+diff -ruN /mnt/data/forgame-final-work/base/forgame/.github/workflows/android.yml /mnt/data/forgame-final-work/working/.github/workflows/android.yml
+--- forgame/.github/workflows/android.yml	2026-12-02 03:34:03.000000000 +0000
++++ forgame/.github/workflows/android.yml	2026-12-02 23:30:03.460429244 +0000
+@@ -1,4 +1,4 @@
+-name: Android debug APK
++name: ForGame Crosshair 1.2.0
+ 
+ on:
+   push:
+@@ -11,30 +11,55 @@
+ jobs:
+   assemble:
+     runs-on: ubuntu-latest
++    timeout-minutes: 30
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v4
++
+       - name: Set up JDK 17
+         uses: actions/setup-java@v4
+         with:
+           distribution: temurin
+           java-version: "17"
++
+       - name: Set up Android SDK
+         uses: android-actions/setup-android@v4
++
+       - name: Install Android 36 SDK
+         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+-      - name: Install Gradle 8.13
++
++      - name: Set up Gradle 8.13
+         uses: gradle/actions/setup-gradle@v4
+         with:
+           gradle-version: "8.13"
+-      - name: Run source sanity checks
++
++      - name: Verify source
+         run: python3 tools/verify_project.py
+-      - name: Build debug APK
+-        run: gradle :app:assembleDebug --stacktrack
+-      - name: Upload APK
++
++      - name: Run Android Lint and assemble APK
++        run: gradle :app:lintDebug :app:assembleDebug --stacktrace --no-daemon
++
++      - name: Verify and package outputs
++        shell: bash
++        run: |
++          set -euo pipefail
++          APK="app/build/outputs/apk/debug/app-debug.apk"
++          test -s "$APK"
++          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
++          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "versionName='1.2.0-debug'"
++          cp "$APK" ForGame-Crosshair-1.2.0.apk
++          sha256sum ForGame-Crosshair-1.2.0.apk > SHA256SUMS.txt
++          tar -cJf /tmp/ForGame-Crosshair-1.2.0-source.tar.xz \
++            --exclude='*/.gradle' --exclude='*/build' --exclude='*/__pycache__' .
++          mv /tmp/ForGame-Crosshair-1.2.0-source.tar.xz .
++
++      - name: Upload final APK and complete source
+         uses: actions/upload-artifact@v4
+         with:
+-          name: forgame-debug-apk
+-          path: app/build/outputs/apk/debug/app-debug.apk
++          name: ForGame-Crosshair-1.2.0-FINAL
++          path: |
++            ForGame-Crosshair-1.2.0.apk
++            ForGame-Crosshair-1.2.0-source.tar.xz
++            SHA256SUMS.txt
+           if-no-files-found: error
+           retention-days: 30
+diff -ruN /mnt/data/forgame-final-work/base/forgame/README.md /mnt/data/forgame-final-work/working/README.md
+--- forgame/README.md	2026-12-02 22:29:32.000000000 +0000
++++ forgame/README.md	2026-12-02 23:29:54.159360743 +0000
+@@ -1,8 +1,8 @@
+-# ForGame Crosshair 1.1.0
++# ForGame Crosshair 1.2.0
+ 
+ Нативное Android-приложение на Kotlin для персонального системного прицела поверх совместимых приложений и игр.
+ 
+-## Что изменено в 1.1.0 — устойчивость
++## Что изменено в 1.2.0 — устойчивость
+ 
+ - Пользовательский флаг «прицел включён» теперь сохраняется локально и не сбрасывается при обычном уничтожении/пересоздании процесса.
+ - Foreground service возвращает `START_STICKY`; после обычного убийства процесса Android может создать службу заново, а она загружает последний сохранённый профиль и восстанавливает окно.
+@@ -10,7 +10,9 @@
+ - При повороте экрана окно обновляется; после удаления задачи лаунчера служба дополнительно проверяет, что окно ещё прикреплено.
+ - При запуске приложения сохранённое пользователем состояние восстанавливается из видимой Activity, если служба не работает.
+ - Кнопка в постоянном уведомлении и кнопка приложения сбрасывают сохранённое состояние и останавливают службу.
+-- На главном экране добавлен переход к системным настройкам приложения для снятия ограничений батареи.
++- На главном экране отображается реальный статус системной оптимизации батареи и добавлен системный запрос на исключение ForGame из Doze.
++- Добавлен лёгкий watchdog с интервалом 8 секунд: проверяет прикрепление прозрачного окна и восстанавливает его, если callback WindowManager был пропущен.
++- Служба не использует постоянный wakelock, циклические alarm-ы, root или Accessibility обходы; лишние фоновые механизмы не добавлялись.
+ 
+ **Это повышение устойчивости, а не обход управления Android.** Foreground service не даёт абсолютной гарантии непрерывной работы. Android или HiOS могут принудительно остановить приложение; пользовательская команда Stop в Android Task Manager/Force stop, перезагрузка телефона, отзыв разрешения и запрет overlay самой игрой нельзя безопасно отменить из приложения. После перезагрузки тельно а снова вручную. Если игра использует защищённый экран или системно скрывает overlay, прицел не может заставить её показать окно.
+ 
+@@ -42,7 +44,7 @@
+ 
+ APK будет создан в `app/build/outputs/apk/debug/app-debug.apjG��i���d .gradle` прозряение устойчивости, не покаденести оостоянние debug Яожением
+--GitHub Actions workflow `.github/workflows/android.yml` проверяет проекта, собирает debug APK и публикует artifact `forgame-debug-apk`.
++GitHub Actions workflow `.github/workflows/android.yml` проверяет проект, запускает Android Lint, собирает и проверяет подписанныы debug APK `ForGame-Crosshair-1.2.0.apk`, а также публикует архив исправленного исходного проекта.
+ 
+ ## Установка и использование
+ 
+@@ -81,5 +83,6 @@
+ 
+ - `SYSTEM_ALERT_WINDOW` — пользовательское разрешение на показ поверх приложений.
+ - `FOREGROUND_SERVICE` и `FOREGROUND_SERVICE_SPECIAL_USE` — пользовательская видимая служба с постоянным уведомлением.
++- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — позволяет показать системный запрос нани сибяков нани вынизмении.
+ 
+ Остроцичерного становки not an ***mermanent*** state: it remains a user-controlled service, and HIoS can stop background work even with the exemption. @private runking if app predicth tools 
+
++         postDelayed(watchdogRunnable, 8_000L
++        }
++    }
